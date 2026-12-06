@@ -4,7 +4,6 @@ local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local Stats = game:GetService("Stats")
-local MarketplaceService = game:GetService("MarketplaceService")
 
 local Driftwave = {
     Version = "2.1.0",
@@ -1056,7 +1055,7 @@ local function createWindowTab(Window, tabName, icon, showInSidebar, layoutOrder
         Size = UDim2.new(1, 0, 1, 0),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        ScrollBarThickness = 3,
+        ScrollBarThickness = 0,
         CanvasSize = UDim2.new(0, 0, 0, 0),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         Visible = false,
@@ -1073,7 +1072,6 @@ local function createWindowTab(Window, tabName, icon, showInSidebar, layoutOrder
             SortOrder = Enum.SortOrder.LayoutOrder,
         })
     })
-    Window:_RegTheme(Page, "ScrollBarImageColor3", "Accent")
 
     local Tab = {
         Name = tabName,
@@ -1773,7 +1771,7 @@ local function createWindowTab(Window, tabName, icon, showInSidebar, layoutOrder
             Position = UDim2.new(0, 8, 0, 40),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
-            ScrollBarThickness = 3,
+            ScrollBarThickness = 0,
             CanvasSize = UDim2.new(0, 0, 0, 0),
             AutomaticCanvasSize = Enum.AutomaticSize.Y,
             Visible = false,
@@ -1782,7 +1780,6 @@ local function createWindowTab(Window, tabName, icon, showInSidebar, layoutOrder
             createInstance("UIPadding", { PaddingBottom = UDim.new(0, 8), PaddingTop = UDim.new(0, 2) }),
             createInstance("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder })
         })
-        Window:_RegTheme(listContainer, "ScrollBarImageColor3", "Accent")
 
         local isExpanded = false
         local listTargetHeight = 0
@@ -2316,24 +2313,6 @@ local function populateProfileTab(Window, ProfileTab)
     local runtimeLbl = ProfileTab:CreateLabel("실행 시간: " .. formatElapsedHoursMinutes(0))
     local liveTelemetryLbl = ProfileTab:CreateLabel("상태: 60 FPS  |  0ms  |  0/0명")
 
-    ProfileTab:CreateSection("현재 게임 정보")
-    local placeId = game.PlaceId
-    local gameNameLbl = ProfileTab:CreateLabel("게임 이름: 불러오는 중...")
-    ProfileTab:CreateLabel("Place ID: " .. tostring(placeId))
-
-    task.spawn(function()
-        if placeId and placeId > 0 then
-            local okInfo, info = pcall(function()
-                return MarketplaceService:GetProductInfo(placeId)
-            end)
-            if okInfo and type(info) == "table" and info.Name then
-                gameNameLbl:Set("게임 이름: " .. tostring(info.Name))
-                return
-            end
-        end
-        gameNameLbl:Set("게임 이름: Place " .. tostring(placeId))
-    end)
-
     local fpsAccum, fpsFrames, currentFps = 0, 0, 60
     table.insert(Window.Connections, RunService.RenderStepped:Connect(function(dt)
         fpsAccum = fpsAccum + dt
@@ -2387,7 +2366,7 @@ local function populateControlsTab(Window, ControlsTab, resetPosFn)
         CurrentValue = Window.ShowFloatingButton,
         Callback = function(state)
             Window:SetFloatingButtonVisible(state)
-            Window:_ScheduleAutoSave()
+            Window:SaveConfiguration()
         end,
     })
 
@@ -2397,7 +2376,7 @@ local function populateControlsTab(Window, ControlsTab, resetPosFn)
         CurrentValue = Window.SoundEnabled,
         Callback = function(state)
             Window.SoundEnabled = state
-            Window:_ScheduleAutoSave()
+            Window:SaveConfiguration()
         end,
     })
 
@@ -2522,10 +2501,19 @@ function Driftwave:CreateWindow(config)
     local initialToggleKey = parseKeyCode(loadedData and loadedData.ToggleKey)
         or parseKeyCode(config.ToggleKey)
         or Enum.KeyCode.RightShift
-    local showFloating = (loadedData and type(loadedData.ShowFloatingButton) == "boolean") and loadedData.ShowFloatingButton
-        or (config.ShowFloatingButton ~= false)
-    local soundEnabled = (loadedData and type(loadedData.SoundEnabled) == "boolean") and loadedData.SoundEnabled
-        or (config.SoundEnabled ~= false)
+    local showFloating
+    if loadedData and type(loadedData.ShowFloatingButton) == "boolean" then
+        showFloating = loadedData.ShowFloatingButton
+    else
+        showFloating = (config.ShowFloatingButton == true)
+    end
+
+    local soundEnabled
+    if loadedData and type(loadedData.SoundEnabled) == "boolean" then
+        soundEnabled = loadedData.SoundEnabled
+    else
+        soundEnabled = (config.SoundEnabled ~= false)
+    end
     local floatingLabel = config.FloatingButtonText or windowTitle
 
     local guiParent = getGuiParent()
@@ -2667,6 +2655,7 @@ function Driftwave:CreateWindow(config)
 
     function Window:ResetConfiguration()
         self._LoadedConfig = nil
+        self._SaveQueued = false
         pcall(function()
             if isfile and delfile and isfile(self._CfgPath) then
                 delfile(self._CfgPath)
@@ -3006,7 +2995,7 @@ function Driftwave:CreateWindow(config)
         Size = UDim2.new(1, 0, 1, 0),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        ScrollBarThickness = 2,
+        ScrollBarThickness = 0,
         CanvasSize = UDim2.new(0, 0, 0, 0),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         Parent = Sidebar,
@@ -3022,7 +3011,6 @@ function Driftwave:CreateWindow(config)
             SortOrder = Enum.SortOrder.LayoutOrder,
         })
     })
-    Window:_RegTheme(TabListScroll, "ScrollBarImageColor3", "Accent")
     Window._TabListScroll = TabListScroll
 
     local ContentArea = createInstance("Frame", {
