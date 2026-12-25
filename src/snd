@@ -1,0 +1,537 @@
+local KeySystem = {}
+
+local TweenService     = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui          = game:GetService("CoreGui")
+local Players          = game:GetService("Players")
+
+local DEFAULTS = {
+    Title        = "Key System",
+    Note         = "Enter your key to continue.",
+    Placeholder  = "Enter Key",
+    SubmitText   = "Submit",
+    ExitText     = "Exit",
+    GetKeyText   = "Get Key",
+    CheckingText = "Checking...",
+    EmptyText    = "Enter a key.",
+    InvalidText  = "Invalid key.",
+    SuccessText  = "Key verified!",
+    CopiedText   = "Key link copied to clipboard.",
+    SaveKey      = true,
+    Folder       = "KeySystem",
+    URL          = nil,
+    KeyValidator = nil,
+}
+
+local COLORS = {
+    Panel    = Color3.fromHex("#101010"),
+    Text     = Color3.fromHex("#ffffff"),
+    Muted    = Color3.fromHex("#a1a1a1"),
+    Primary  = Color3.fromHex("#0091ff"),
+    PrimaryH = Color3.fromHex("#22a2ff"),
+    Dark     = Color3.fromHex("#1a1a1e"),
+    DarkH    = Color3.fromHex("#26262c"),
+    Ok       = Color3.fromHex("#3ddc84"),
+    Error    = Color3.fromHex("#ff5d6c"),
+}
+
+local function tween(inst, time, props, style, dir)
+    return TweenService:Create(
+        inst,
+        TweenInfo.new(time or 0.15, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out),
+        props
+    ):Play()
+end
+
+local function new(class, props, children)
+    local inst = Instance.new(class)
+    for k, v in pairs(props or {}) do
+        if k ~= "Parent" then
+            inst[k] = v
+        end
+    end
+    for _, child in ipairs(children or {}) do
+        child.Parent = inst
+    end
+    if props and props.Parent then
+        inst.Parent = props.Parent
+    end
+    return inst
+end
+
+local function trim(s)
+    return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function keyIcon(size, color, parent, order)
+    local icon = new("Frame", {
+        Size = UDim2.fromOffset(size, size),
+        BackgroundTransparency = 1,
+        LayoutOrder = order or 1,
+        Parent = parent,
+    })
+
+    local ring = math.floor(size * 0.55)
+    new("Frame", {
+        Size = UDim2.fromOffset(ring, ring),
+        Position = UDim2.fromOffset(0, math.floor((size - ring) / 2)),
+        BackgroundTransparency = 1,
+        Parent = icon,
+    }, {
+        new("UICorner", { CornerRadius = UDim.new(1, 0) }),
+        new("UIStroke", { Color = color, Thickness = math.max(1.5, size * 0.125) }),
+    })
+
+    local barH = math.max(2, math.floor(size * 0.125))
+    local barX = ring - 1
+    new("Frame", {
+        Size = UDim2.fromOffset(size - barX - 2, barH),
+        Position = UDim2.fromOffset(barX, math.floor((size - barH) / 2)),
+        BackgroundColor3 = color,
+        BorderSizePixel = 0,
+        Parent = icon,
+    }, {
+        new("UICorner", { CornerRadius = UDim.new(1, 0) }),
+    })
+
+    local toothW = math.max(2, math.floor(size * 0.13))
+    new("Frame", {
+        Size = UDim2.fromOffset(toothW, math.floor(size * 0.32)),
+        Position = UDim2.fromOffset(size - toothW - 1, math.floor(size * 0.44)),
+        BackgroundColor3 = color,
+        BorderSizePixel = 0,
+        Parent = icon,
+    }, {
+        new("UICorner", { CornerRadius = UDim.new(1, 0) }),
+    })
+
+    return icon
+end
+
+function KeySystem.Prompt(userConfig)
+    local cfg = {}
+    for k, v in pairs(DEFAULTS) do
+        cfg[k] = v
+    end
+    for k, v in pairs(userConfig or {}) do
+        cfg[k] = v
+    end
+
+    local savePath = cfg.SavePath or (cfg.Folder .. "/key.txt")
+
+    local function validate(key)
+        key = trim(key or "")
+        if key == "" or type(cfg.KeyValidator) ~= "function" then
+            return false
+        end
+        local ok, res = pcall(cfg.KeyValidator, key)
+        return ok and res and true or false
+    end
+
+    if cfg.SaveKey and isfile and readfile then
+        local ok, saved = pcall(function()
+            if isfile(savePath) then
+                return readfile(savePath)
+            end
+        end)
+        if ok and type(saved) == "string" and saved ~= "" then
+            saved = trim(saved)
+            if validate(saved) then
+                return saved
+            end
+        end
+    end
+
+    local parentGui = (gethui and gethui()) or CoreGui or Players.LocalPlayer:WaitForChild("PlayerGui")
+
+    local screen = new("ScreenGui", {
+        Name = "KeySystemUI",
+        IgnoreGuiInset = true,
+        ResetOnSpawn = false,
+        DisplayOrder = 9999,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        Parent = parentGui,
+    })
+    if syn and syn.protect_gui then
+        pcall(syn.protect_gui, screen)
+    end
+
+    local dim = new("Frame", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.new(0, 0, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Active = true,
+        Parent = screen,
+    })
+
+    local baseScale = math.clamp(
+        (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.X or 1280) / 480,
+        0.62,
+        1
+    )
+
+    local panel = new("CanvasGroup", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(430, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = COLORS.Panel,
+        BorderSizePixel = 0,
+        GroupTransparency = 1,
+        Parent = screen,
+    }, {
+        new("UICorner", { CornerRadius = UDim.new(0, 26) }),
+        new("UIStroke", {
+            Color = Color3.new(1, 1, 1),
+            Transparency = 0.9,
+            Thickness = 1.2,
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        }),
+        new("UIPadding", {
+            PaddingTop = UDim.new(0, 18),
+            PaddingBottom = UDim.new(0, 18),
+            PaddingLeft = UDim.new(0, 18),
+            PaddingRight = UDim.new(0, 18),
+        }),
+        new("UIListLayout", {
+            FillDirection = Enum.FillDirection.Vertical,
+            Padding = UDim.new(0, 14),
+            SortOrder = Enum.SortOrder.LayoutOrder,
+        }),
+    })
+
+    local panelScale = new("UIScale", { Scale = baseScale * 0.94, Parent = panel })
+
+    local titleRow = new("Frame", {
+        Size = UDim2.new(1, 0, 0, 24),
+        BackgroundTransparency = 1,
+        LayoutOrder = 1,
+        Parent = panel,
+    }, {
+        new("UIListLayout", {
+            FillDirection = Enum.FillDirection.Horizontal,
+            Padding = UDim.new(0, 10),
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            SortOrder = Enum.SortOrder.LayoutOrder,
+        }),
+    })
+
+    keyIcon(20, COLORS.Text, titleRow, 1)
+
+    new("TextLabel", {
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.new(0, 0, 1, 0),
+        BackgroundTransparency = 1,
+        Text = cfg.Title,
+        TextColor3 = COLORS.Text,
+        TextSize = 21,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        LayoutOrder = 2,
+        Parent = titleRow,
+    })
+
+    local noteLabel = new("TextLabel", {
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Text = cfg.Note,
+        TextColor3 = COLORS.Muted,
+        TextSize = 16,
+        Font = Enum.Font.Gotham,
+        TextWrapped = true,
+        RichText = true,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        LayoutOrder = 2,
+        Parent = panel,
+    })
+
+    local inputBox = new("Frame", {
+        Size = UDim2.new(1, 0, 0, 46),
+        BackgroundColor3 = Color3.fromHex("#000000"),
+        BackgroundTransparency = 0.35,
+        BorderSizePixel = 0,
+        LayoutOrder = 3,
+        Parent = panel,
+    }, {
+        new("UICorner", { CornerRadius = UDim.new(0, 10) }),
+        new("UIStroke", {
+            Color = Color3.new(1, 1, 1),
+            Transparency = 0.85,
+            Thickness = 1,
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        }),
+        new("UIPadding", {
+            PaddingLeft = UDim.new(0, 12),
+            PaddingRight = UDim.new(0, 12),
+        }),
+        new("UIListLayout", {
+            FillDirection = Enum.FillDirection.Horizontal,
+            Padding = UDim.new(0, 8),
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            SortOrder = Enum.SortOrder.LayoutOrder,
+        }),
+    })
+
+    keyIcon(16, COLORS.Muted, inputBox, 1)
+
+    local textBox = new("TextBox", {
+        Size = UDim2.new(1, -24, 1, 0),
+        BackgroundTransparency = 1,
+        Text = "",
+        PlaceholderText = cfg.Placeholder,
+        PlaceholderColor3 = COLORS.Muted,
+        ClearTextOnFocus = false,
+        TextColor3 = COLORS.Text,
+        TextSize = 16,
+        Font = Enum.Font.Gotham,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        LayoutOrder = 2,
+        Parent = inputBox,
+    })
+
+    local buttonsRow = new("Frame", {
+        Size = UDim2.new(1, 0, 0, 42),
+        BackgroundTransparency = 1,
+        LayoutOrder = 4,
+        Parent = panel,
+    })
+
+    local leftGroup = new("Frame", {
+        AutomaticSize = Enum.AutomaticSize.X,
+        Size = UDim2.new(0, 0, 1, 0),
+        BackgroundTransparency = 1,
+        Parent = buttonsRow,
+    }, {
+        new("UIListLayout", {
+            FillDirection = Enum.FillDirection.Horizontal,
+            Padding = UDim.new(0, 8),
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            SortOrder = Enum.SortOrder.LayoutOrder,
+        }),
+    })
+
+    local function makeButton(text, primary, parent, order)
+        local base = primary and COLORS.Primary or COLORS.Dark
+        local hover = primary and COLORS.PrimaryH or COLORS.DarkH
+        local btn = new("TextButton", {
+            AutomaticSize = Enum.AutomaticSize.X,
+            Size = UDim2.new(0, 0, 1, 0),
+            BackgroundColor3 = base,
+            BorderSizePixel = 0,
+            AutoButtonColor = false,
+            Text = text,
+            TextColor3 = COLORS.Text,
+            TextSize = 16,
+            Font = Enum.Font.GothamBold,
+            LayoutOrder = order,
+            Parent = parent,
+        }, {
+            new("UICorner", { CornerRadius = UDim.new(0, 10) }),
+            new("UIPadding", {
+                PaddingLeft = UDim.new(0, 18),
+                PaddingRight = UDim.new(0, 18),
+            }),
+        })
+        if not primary then
+            new("UIStroke", {
+                Color = Color3.new(1, 1, 1),
+                Transparency = 0.88,
+                Thickness = 1,
+                ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                Parent = btn,
+            })
+        end
+        btn.MouseEnter:Connect(function()
+            tween(btn, 0.1, { BackgroundColor3 = hover })
+        end)
+        btn.MouseLeave:Connect(function()
+            tween(btn, 0.1, { BackgroundColor3 = base })
+        end)
+        return btn
+    end
+
+    local exitBtn = makeButton(cfg.ExitText, false, leftGroup, 1)
+
+    local getKeyBtn
+    if cfg.URL and cfg.URL ~= "" then
+        getKeyBtn = makeButton(cfg.GetKeyText, false, leftGroup, 2)
+    end
+
+    local submitBtn = makeButton(cfg.SubmitText, true, buttonsRow, 1)
+    submitBtn.AnchorPoint = Vector2.new(1, 0.5)
+    submitBtn.Position = UDim2.new(1, 0, 0.5, 0)
+
+    local restoreToken = 0
+
+    local function restoreNote()
+        restoreToken = restoreToken + 1
+        noteLabel.Text = cfg.Note
+        noteLabel.TextColor3 = COLORS.Muted
+    end
+
+    local function setNote(text, color, autoRestore)
+        restoreToken = restoreToken + 1
+        local token = restoreToken
+        noteLabel.Text = text
+        noteLabel.TextColor3 = color or COLORS.Muted
+        if autoRestore then
+            task.delay(autoRestore, function()
+                if token == restoreToken then
+                    noteLabel.Text = cfg.Note
+                    noteLabel.TextColor3 = COLORS.Muted
+                end
+            end)
+        end
+    end
+
+    local finished = false
+    local result = nil
+    local busy = false
+
+    local function close()
+        tween(panel, 0.16, { GroupTransparency = 1 })
+        tween(panelScale, 0.16, { Scale = baseScale * 0.95 })
+        tween(dim, 0.16, { BackgroundTransparency = 1 })
+        task.delay(0.2, function()
+            screen:Destroy()
+        end)
+    end
+
+    local function shake()
+        task.spawn(function()
+            local origin = panel.Position
+            for _, dx in ipairs({ 8, -7, 5, -4, 2, 0 }) do
+                tween(panel, 0.04, {
+                    Position = UDim2.new(origin.X.Scale, origin.X.Offset + dx, origin.Y.Scale, origin.Y.Offset),
+                })
+                task.wait(0.04)
+            end
+        end)
+    end
+
+    local function submit()
+        if busy or finished then
+            return
+        end
+
+        local key = trim(textBox.Text)
+        if key == "" then
+            setNote(cfg.EmptyText, COLORS.Error)
+            shake()
+            return
+        end
+
+        busy = true
+        submitBtn.Text = cfg.CheckingText
+        submitBtn.Active = false
+        setNote(cfg.CheckingText, COLORS.Muted)
+
+        task.spawn(function()
+            local ok = validate(key)
+            if ok then
+                setNote(cfg.SuccessText, COLORS.Ok)
+                if cfg.SaveKey and writefile then
+                    pcall(function()
+                        if makefolder then
+                            makefolder(cfg.Folder)
+                        end
+                        writefile(savePath, key)
+                    end)
+                end
+                result = key
+                task.wait(0.3)
+                finished = true
+                close()
+            else
+                busy = false
+                submitBtn.Text = cfg.SubmitText
+                submitBtn.Active = true
+                setNote(cfg.InvalidText, COLORS.Error)
+                shake()
+            end
+        end)
+    end
+
+    submitBtn.MouseButton1Click:Connect(submit)
+    textBox.FocusLost:Connect(function(enterPressed)
+        if enterPressed then
+            submit()
+        end
+    end)
+    textBox:GetPropertyChangedSignal("Text"):Connect(function()
+        if not busy and noteLabel.Text ~= cfg.Note then
+            restoreNote()
+        end
+    end)
+
+    exitBtn.MouseButton1Click:Connect(function()
+        if finished then
+            return
+        end
+        finished = true
+        result = nil
+        close()
+    end)
+
+    if getKeyBtn then
+        getKeyBtn.MouseButton1Click:Connect(function()
+            if busy then
+                return
+            end
+            if setclipboard then
+                pcall(setclipboard, cfg.URL)
+            end
+            setNote(cfg.CopiedText, COLORS.Primary, 2)
+        end)
+    end
+
+    local drag = { active = false }
+    titleRow.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch
+        then
+            drag.active = true
+            drag.start = input.Position
+            drag.origin = panel.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    drag.active = false
+                end
+            end)
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if not drag.active then
+            return
+        end
+        if not panel.Parent then
+            drag.active = false
+            return
+        end
+        if input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch
+        then
+            local delta = input.Position - drag.start
+            panel.Position = UDim2.new(
+                drag.origin.X.Scale, drag.origin.X.Offset + delta.X,
+                drag.origin.Y.Scale, drag.origin.Y.Offset + delta.Y
+            )
+        end
+    end)
+
+    tween(dim, 0.2, { BackgroundTransparency = 0.45 })
+    tween(panel, 0.2, { GroupTransparency = 0 })
+    tween(panelScale, 0.28, { Scale = baseScale }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+
+    repeat
+        task.wait(0.05)
+    until finished
+
+    return result
+end
+
+return KeySystem
